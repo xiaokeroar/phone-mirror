@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=手机投屏
+Comment=双击连接手机，直接出画面（scrcpy）
+Exec=/path/to/phone-mirror/bin/mirror.sh
+Icon=phone
+Terminal=false
+Categories=Utility;Network;
+StartupNotify=false

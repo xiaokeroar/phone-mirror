@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# 免 root 运行的 scrcpy 5.0.1（从 COPR RPM 解包，无需 dnf）
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PATH="$ROOT/platform-tools:$PATH"
+export LD_LIBRARY_PATH="$ROOT/scrcpy-app/usr/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export SCRCPY_SERVER_PATH="$ROOT/scrcpy-app/usr/share/scrcpy/scrcpy-server"
+exec "$ROOT/scrcpy-app/usr/bin/scrcpy" "$@"
