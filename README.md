@@ -1,4 +1,4 @@
-# Phone Mirror — an AnLink alternative for Linux
+# Phone Mirror — Android device control bar for the Linux desktop
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -6,8 +6,9 @@
 > screen on/off, lock, volume, audio routing, recording, screenshots, resolution and bitrate.
 > Built on [scrcpy](https://github.com/Genymobile/scrcpy). No root, no system modification.
 
-AnLink is Windows-only and has been unmaintained since 2022; it no longer works with Android 12+.
-This project rebuilds its day-to-day features for Linux.
+It wraps a scrcpy session with a compact control surface, so common device operations
+(display power, lock state, volume, audio routing, recording, screenshots, stream settings)
+do not require typing commands or switching windows.
 
 ---
 

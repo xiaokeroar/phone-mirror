@@ -1,4 +1,4 @@
-# 手机投屏 — Linux 上的 AnLink 替代品
+# 手机投屏 — Linux 桌面上的安卓设备控制条
 
 [English](README.md) | **简体中文**
 
