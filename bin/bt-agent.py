@@ -55,7 +55,7 @@ def on_call(conn, sender, path, iface, method, params, invocation):
         log(f"自动授权: {method}")
     elif method in ("RequestPinCode", "RequestPasskey"):
         log(f"{method} -> 放行")
-    invocation.return_value(None if method != "RequestPinCode" else GLib.Variant("(s)", ("")))
+    invocation.return_value(None if method != "RequestPinCode" else GLib.Variant("(s)", ("0000",)))
 
 
 def main():
