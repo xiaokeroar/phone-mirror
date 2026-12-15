@@ -26,6 +26,12 @@ do not require typing commands or switching windows.
 | Screenshot | Captures the screen and puts it in the clipboard, ~**0.9 s** (raw grab + local encoding) |
 | Settings | Resolution / frame rate / bitrate, session restarts automatically |
 | Bluetooth watchdog | User-level systemd service: reconnects on drop, self-heals pairing, notifies you |
+| Navigation | Back / Home / Recents |
+| Rotate screen | Cycles 0/90/180/270, turns auto-rotate off |
+| Brightness | − / + buttons (0–255, step configurable) |
+| Install APK | File chooser → `adb install -r` |
+| Push file | File chooser → `/sdcard/Download/` |
+| Send text | ASCII text → `adb shell input text` |
 
 ---
 
@@ -50,6 +56,12 @@ sudo dnf copr enable zeno/scrcpy -y && sudo dnf install scrcpy   # scrcpy was dr
 ```text
 phone-mirror/
 ├── 控制栏.py               GTK3 control bar (owns the scrcpy session)
+├── pmirror/                   internal package
+│   ├── config.py              settings load/save and option lists
+│   ├── adbctl.py              adb calls, key events, rotation, brightness, install, push
+│   ├── audio.py               computer volume, clipboard image, BT state
+│   ├── media.py               screenshot capture and recording process handling
+│   └── session.py             scrcpy argument builder
 ├── bin/
 │   ├── mirror.sh             launcher: pick device → start the bar
 │   ├── scrcpy                scrcpy wrapper (library + server paths)
@@ -83,6 +95,9 @@ edit the path inside that wrapper.
 1. Enable Developer options → USB debugging, plug in and allow the prompt (or `adb connect <ip>:5555`);
 2. Launch **手机投屏** from the application menu;
 3. Everything in the bar applies immediately; closing the mirror closes the bar.
+
+The extra actions live in the **⋯** popover on the right of the bar; the bar itself stays compact.
+The main controls stay on the bar itself.
 
 Command line:
 

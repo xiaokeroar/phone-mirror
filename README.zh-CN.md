@@ -19,6 +19,12 @@
 | 截图 | 截屏并入剪贴板，约 **0.9 s**（raw 抓取 + 本地编码） |
 | 设置 | 分辨率 / 帧率 / 码率，改完自动重连 |
 | 蓝牙看门狗 | 用户级 systemd 服务：掉线重连、异常自愈并通知 |
+| 导航键 | 返回 / 主页 / 最近任务 |
+| 旋转屏幕 | 0/90/180/270 循环，会关闭自动旋转 |
+| 亮度 | − / + 按钮（0–255，步长可配） |
+| 安装 APK | 选文件 → `adb install -r` |
+| 推送文件 | 选文件 → `/sdcard/Download/` |
+| 发送文字 | ASCII 文本 → `adb shell input text` |
 
 ## 安装与使用
 
@@ -27,6 +33,8 @@ git clone https://github.com/xiaokeroar/phone-mirror.git
 cd phone-mirror
 ./安装图标.sh
 ```
+
+右侧的 **⋯** 弹出更多操作，主控制条保持紧凑。
 
 1. 手机打开「USB 调试」，插线允许调试（或 `adb connect <ip>:5555`）；
 2. 从应用菜单启动「手机投屏」；

@@ -21,67 +21,14 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-ADB = os.path.join(ROOT, "platform-tools", "adb")
-SCRCPY = os.path.join(ROOT, "bin", "scrcpy")
-
-CONFIG_DIR = os.path.expanduser("~/.config/手机投屏")
-CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
-
-DEFAULTS = {"max_size": 0, "max_fps": 60, "bit_rate": "8M",
-            "audio_playback": True, "audio_route": "usb"}
-
-SIZES = [("原生分辨率", 0), ("1920", 1920), ("1600", 1600),
-         ("1280", 1280), ("1024", 1024), ("800", 800)]
-FPS = [("60", 60), ("30", 30), ("24", 24)]
-BITRATES = [("2 Mbps", "2M"), ("4 Mbps", "4M"), ("8 Mbps", "8M"),
-            ("12 Mbps", "12M"), ("16 Mbps", "16M"), ("24 Mbps", "24M")]
-
-
-def load_settings():
-    cfg = dict(DEFAULTS)
-    try:
-        with open(CONFIG_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-        for k in DEFAULTS:
-            if k in data:
-                cfg[k] = data[k]
-    except Exception:
-        pass
-    return cfg
-
-
-def save_settings(cfg):
-    try:
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-
-def adb(serial, *args, timeout=8):
-    cmd = [ADB]
-    if serial:
-        cmd += ["-s", serial]
-    cmd += list(args)
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        return r.stdout
-    except Exception:
-        return ""
-
-
-def pick_device():
-    out = adb(None, "devices")
-    usb = tcp = None
-    for line in out.splitlines()[1:]:
-        parts = line.split()
-        if len(parts) >= 2 and parts[1] == "device":
-            if ":" in parts[0]:
-                tcp = tcp or parts[0]
-            else:
-                usb = usb or parts[0]
-    return usb or tcp
+sys.path.insert(0, ROOT)
+from pmirror.adbctl import ADB, SCRCPY, adb, pick_device  # noqa: E402
+from pmirror.config import (BITRATES, CONFIG_DIR, CONFIG_FILE, DEFAULTS,  # noqa: E402
+                            FPS, SIZES, load_settings, save_settings)
+from pmirror import adbctl as adbctl_mod  # noqa: E402
+from pmirror import audio as audio_mod  # noqa: E402
+from pmirror import media as media_mod  # noqa: E402
+from pmirror import session as session_mod  # noqa: E402
 
 
 class Bar(Gtk.Window):
@@ -119,8 +66,8 @@ class Bar(Gtk.Window):
 
         self._apply_css()
 
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        box.set_border_width(8)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        box.set_border_width(6)
 
         self.status = Gtk.Label()
         self.status.set_markup("<small>连接中…</small>")
@@ -138,12 +85,12 @@ class Bar(Gtk.Window):
         box.pack_start(Gtk.Label(label="音量"), False, False, 0)
         self.vol_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.vol_scale.set_draw_value(False)
-        self.vol_scale.set_size_request(120, -1)
+        self.vol_scale.set_size_request(90, -1)
         self.vol_scale.set_valign(Gtk.Align.CENTER)
         self.vol_scale.set_tooltip_text("拖动调节电脑输出音量")
         self.vol_scale.connect("value-changed", self.on_vol_scale)
         self.vol_label = Gtk.Label(label="--%")
-        self.vol_label.set_size_request(46, -1)
+        self.vol_label.set_size_request(40, -1)
         box.pack_start(self.vol_scale, False, False, 0)
         box.pack_start(self.vol_label, False, False, 4)
         box.pack_start(self._sep(), False, False, 2)
@@ -167,6 +114,12 @@ class Bar(Gtk.Window):
 
         self.btn_set = self._button("⚙", self.open_settings)
         box.pack_start(self.btn_set, False, False, 2)
+
+        self.btn_more = self._button("⋯", self._on_more)
+        self.btn_more.set_tooltip_text("更多操作")
+        self.pop_more = Gtk.Popover.new(self.btn_more)
+        self.pop_more.add(self._build_more())
+        box.pack_start(self.btn_more, False, False, 0)
 
         close = Gtk.Button(label="✕")
         close.set_relief(Gtk.ReliefStyle.NONE)
@@ -193,12 +146,12 @@ class Bar(Gtk.Window):
     # ---------- 样式 ----------
     def _apply_css(self):
         css = b"""
-        window { background-color: #1c1c1e; border-radius: 12px; }
+        window { background-color: #1c1c1e; border-radius: 10px; }
         label { color: #e8e8ec; }
         button {
             background-image: none; background-color: #2c2c30;
             color: #e8e8ec; border: 1px solid #3a3a40;
-            border-radius: 7px; padding: 3px 10px; min-height: 22px;
+            border-radius: 6px; padding: 1px 7px; min-height: 20px;
         }
         button:hover { background-color: #3a3a42; }
         button:active { background-color: #4a4a55; }
@@ -228,24 +181,13 @@ class Bar(Gtk.Window):
 
     # ---------- scrcpy 会话 ----------
     def _scrcpy_args(self, record_path=None):
-        s = self.settings
-        args = [SCRCPY, "-s", self.serial]
-        if s.get("max_size"):
-            args.append(f"--max-size={s['max_size']}")
-        if s.get("max_fps"):
-            args.append(f"--max-fps={s['max_fps']}")
-        if s.get("bit_rate"):
-            args.append(f"--video-bit-rate={s['bit_rate']}")
-        if record_path:
-            args += ["--no-window", "--no-playback", "--record", record_path]
-        elif self.audio_route == "bt" and self._bt_connected():
-            # 声音走蓝牙（A2DP），scrcpy 不再转发音频；录制会话不受影响
-            args.append("--no-audio")
-        elif not self.audio_on:
-            args.append("--no-audio-playback")
-        else:
-            args += self.extra
-        return args
+        return session_mod.build_args(
+            self.serial, self.settings,
+            audio_route=self.audio_route,
+            audio_on=self.audio_on,
+            bt_connected=self._bt_connected(),
+            extra=self.extra,
+            record_path=record_path)
 
     def _start_scrcpy(self):
         if self.closing or not self.serial:
@@ -362,13 +304,7 @@ class Bar(Gtk.Window):
 
     # ---------- 音量（电脑输出，拖动条）----------
     def _pc_volume(self):
-        try:
-            out = subprocess.run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
-                                 capture_output=True, text=True, timeout=4).stdout
-        except Exception:
-            return None
-        m = re.search(r"(\d+)%", out)
-        return int(m.group(1)) if m else None
+        return audio_mod.pc_volume()
 
     def _sync_volume(self):
         pct = self._pc_volume()
@@ -394,11 +330,7 @@ class Bar(Gtk.Window):
     def _apply_volume(self, pct):
         self._vol_timer = 0
         self._dim_proc = None
-        try:
-            subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{pct}%"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
-        except Exception:
-            pass
+        audio_mod.set_pc_volume(pct)
         return False
 
     # ---------- 录制 ----------
@@ -455,20 +387,7 @@ class Bar(Gtk.Window):
 
     def _finish_recording_now(self, proc):
         """在后台线程里把子进程收尾，绝不阻塞界面。"""
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGINT)
-        except Exception:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-        try:
-            proc.wait(timeout=6)
-        except Exception:
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except Exception:
-                pass
+        media_mod.finish_process(proc)
 
     def stop_recording(self, quiet=False):
         proc, path = self.rec_proc, self.rec_path
@@ -511,24 +430,10 @@ class Bar(Gtk.Window):
 
     # ---------- 声音路由：USB 转发 / 蓝牙 A2DP ----------
     def _bt_connected(self):
-        try:
-            out = subprocess.run(["bluetoothctl", "devices", "Connected"],
-                                 capture_output=True, text=True, timeout=4).stdout
-            return "Device" in out
-        except Exception:
-            return False
+        return audio_mod.bt_connected()
 
     def _bt_sink_name(self):
-        try:
-            out = subprocess.run(["pactl", "list", "short", "sinks"],
-                                 capture_output=True, text=True, timeout=4).stdout
-        except Exception:
-            return ""
-        for line in out.splitlines():
-            parts = line.split()
-            if len(parts) >= 2 and "bluez" in parts[1]:
-                return parts[1]
-        return ""
+        return audio_mod.bt_sink_name()
 
     def _refresh_route_label(self):
         if self.audio_route == "bt":
@@ -608,23 +513,17 @@ class Bar(Gtk.Window):
         threading.Thread(target=self._shot_worker, args=(path,), daemon=True).start()
 
     def _shot_worker(self, path):
-        ok, copied = False, False
+        serial = self._shot_serial()
+        ok = False
         try:
-            ok = self._capture_fast(path)
+            ok = media_mod.capture_fast(serial, path)
         except Exception:
             ok = False
         if not ok:
-            # 兜底：旧路径（手机端直接出 PNG，慢但兼容）
-            ok = False
-            try:
-                with open(path, "wb") as f:
-                    r = subprocess.run(
-                        [ADB, "-s", self.serial, "exec-out", "screencap", "-p"],
-                        stdout=f, stderr=subprocess.DEVNULL, timeout=20)
-                ok = r.returncode == 0 and os.path.getsize(path) > 0
-            except Exception:
-                ok = False
-        copied = self._copy_image(path) if ok else False
+            ok = media_mod.capture_png(serial, path)
+        copied = audio_mod.copy_image(path) if ok else False
+        if not copied and ok:
+            copied = self._copy_image_gtk(path)
         GLib.idle_add(self._shot_done, path, ok, copied)
 
     def _shot_serial(self):
@@ -639,50 +538,7 @@ class Bar(Gtk.Window):
             pass
         return self.serial
 
-    def _capture_fast(self, path):
-        """手机端出 raw（~0.33s）+ pull（~0.5s）+ 本地编码（~0.12s），比 screencap -p 快一倍。"""
-        from PIL import Image
-        serial = self._shot_serial()
-        remote = "/data/local/tmp/_shot.raw"
-        local = path + ".raw"
-        r = subprocess.run([ADB, "-s", serial, "shell", f"screencap {remote}"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
-        if r.returncode != 0:
-            return False
-        try:
-            subprocess.run([ADB, "-s", serial, "pull", remote, local],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        finally:
-            subprocess.run([ADB, "-s", serial, "shell", f"rm -f {remote}"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-        if not os.path.exists(local) or os.path.getsize(local) < 64:
-            return False
-        with open(local, "rb") as f:
-            data = f.read()
-        os.remove(local)
-        # 头部：Android 12 是 16 字节（w,h,format,colorspace），旧版 12 字节
-        w, h = int.from_bytes(data[0:4], "little"), int.from_bytes(data[4:8], "little")
-        if len(data) == w * h * 4 + 16:
-            body = data[16:]
-        elif len(data) == w * h * 4 + 12:
-            body = data[12:]
-        else:
-            return False
-        img = Image.frombytes("RGBA", (w, h), body)
-        img.save(path, compress_level=3)
-        return os.path.getsize(path) > 0
-
-    def _copy_image(self, path):
-        for cmd in (["wl-copy", "--type", "image/png"],
-                    ["xclip", "-selection", "clipboard", "-t", "image/png"]):
-            try:
-                with open(path, "rb") as f:
-                    r = subprocess.run(cmd, stdin=f, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL, timeout=10)
-                if r.returncode == 0:
-                    return True
-            except Exception:
-                continue
+    def _copy_image_gtk(self, path):
         try:
             from gi.repository import GdkPixbuf
             pb = GdkPixbuf.Pixbuf.new_from_file(path)
@@ -713,6 +569,122 @@ class Bar(Gtk.Window):
     def _shot_reset(self):
         self.btn_shot.set_label("📷")
         return False
+
+    # ---------- 更多操作（返回/主页/最近/旋转/亮度/安装/推送/文字） ----------
+    def _build_more(self):
+        grid = Gtk.Grid(row_spacing=4, column_spacing=4)
+        grid.set_border_width(6)
+        items = [
+            ("◀ 返回", self._on_back, 0, 0),
+            ("⌂ 主页", self._on_home, 0, 1),
+            ("▣ 最近", self._on_recents, 1, 0),
+            ("⟳ 旋转", self._on_rotate, 1, 1),
+            ("☀ −", self._on_bright_down, 2, 0),
+            ("☀ +", self._on_bright_up, 2, 1),
+            ("安装 APK", self._on_install_apk, 3, 0),
+            ("推送文件", self._on_push_file, 3, 1),
+            ("发送文字", self._on_send_text, 4, 0),
+        ]
+        for text, handler, row, col in items:
+            b = self._button(text, handler)
+            grid.attach(b, col, row, 1, 1)
+        grid.show_all()
+        return grid
+
+    def _on_more(self, *_):
+        self.pop_more.show_all()
+        self.pop_more.popup()
+
+    def _flash(self, text):
+        self.status.set_markup(f"<small>{text}</small>")
+        GLib.timeout_add(1500, lambda: (self.refresh(), False)[1])
+
+    def _on_back(self, *_):
+        adbctl_mod.key(self.serial, 4)
+
+    def _on_home(self, *_):
+        adbctl_mod.key(self.serial, 3)
+
+    def _on_recents(self, *_):
+        adbctl_mod.key(self.serial, 187)
+
+    def _on_rotate(self, *_):
+        angle = adbctl_mod.rotate_next(self.serial)
+        self._flash(f"旋转 {angle}°")
+
+    def _on_bright_down(self, *_):
+        v = adbctl_mod.brightness_step(self.serial, -1)
+        self._flash(f"亮度 {v}")
+
+    def _on_bright_up(self, *_):
+        v = adbctl_mod.brightness_step(self.serial, 1)
+        self._flash(f"亮度 {v}")
+
+    def _pick_file(self, title, pattern=None):
+        dlg = Gtk.FileChooserDialog(title=title, transient_for=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "选择", Gtk.ResponseType.OK)
+        if pattern:
+            f = Gtk.FileFilter()
+            f.set_name(pattern)
+            f.add_pattern(pattern)
+            dlg.add_filter(f)
+        dlg.set_modal(True)
+        path = None
+        if dlg.run() == Gtk.ResponseType.OK:
+            path = dlg.get_filename()
+        dlg.destroy()
+        return path
+
+    def _notify(self, msg):
+        try:
+            subprocess.Popen(["notify-send", "手机投屏", msg],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+        self._flash(msg)
+
+    def _on_install_apk(self, *_):
+        path = self._pick_file("选择 APK", "*.apk")
+        if not path:
+            return
+        self._notify("正在安装 APK…")
+
+        def worker():
+            ok, out = adbctl_mod.install_apk(self.serial, path)
+            msg = "APK 已安装" if ok else f"安装失败: {out[:80]}"
+            GLib.idle_add(self._notify, msg)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_push_file(self, *_):
+        path = self._pick_file("选择要推送的文件")
+        if not path:
+            return
+        self._notify("正在推送文件…")
+
+        def worker():
+            ok, out = adbctl_mod.push_file(self.serial, path)
+            msg = f"已推送到 /sdcard/Download/：{os.path.basename(path)}" if ok else f"推送失败: {out[:80]}"
+            GLib.idle_add(self._notify, msg)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_send_text(self, *_):
+        dlg = Gtk.Dialog(title="发送文字到手机", transient_for=self, modal=True)
+        dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "发送", Gtk.ResponseType.OK)
+        entry = Gtk.Entry()
+        entry.set_width_chars(30)
+        entry.set_placeholder_text("ASCII 文本（adb input text 限制）")
+        dlg.vbox.pack_start(entry, True, True, 8)
+        dlg.show_all()
+        text = None
+        if dlg.run() == Gtk.ResponseType.OK:
+            text = entry.get_text()
+        dlg.destroy()
+        if text:
+            ok, err = adbctl_mod.input_text(self.serial, text)
+            self._notify("已输入" if ok else err)
 
     # ---------- 设置 ----------
     def open_settings(self, *_):
