@@ -102,6 +102,18 @@ while true; do
     out=$(timeout 25 bluetoothctl connect "$MAC" 2>&1)
     echo "$out" >>"$LOG"
 
+    # 先看错误：key-missing 时 ACL 会短暂显示 Connected: yes，
+    # 不能只凭 connected() 就判定成功，否则会一直误报“重连成功”。
+    case "$out" in
+        *key-missing*|*Authentication*|*Page\ Timeout*|*not\ available*|*Failed\ to\ connect*)
+            log "重连失败（配对异常），进入修复"
+            recover
+            sleep 30
+            continue
+            ;;
+    esac
+
+    sleep 2
     if connected; then
         log "重连成功"
         bluetoothctl trust "$MAC" >/dev/null 2>&1
@@ -110,14 +122,7 @@ while true; do
         continue
     fi
 
-    case "$out" in
-        *key-missing*|*Authentication*|*Page\ Timeout*|*not\ available*)
-            recover
-            ;;
-        *)
-            log "普通失败，30 秒后重试"
-            ;;
-    esac
+    log "普通失败，30 秒后重试"
 
     sleep 30
 done
